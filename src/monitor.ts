@@ -131,6 +131,19 @@ export const TopHatMonitor = GObject.registerClass(
       this.vitalsSignals = new Array<number>(0);
       this.settingsSignals = new Array<number>(0);
       this.add_style_class_name('tophat-monitor');
+      this.connect('style-changed', () => this.queue_relayout());
+      const updateLayout = () => {
+        this.remove_style_class_name('tophat-layout-normal');
+        this.remove_style_class_name('tophat-layout-tight');
+        const layout = this.gsettings.get_string('meter-layout');
+        if (layout !== 'wide') {
+          this.add_style_class_name(`tophat-layout-${layout}`);
+        }
+      };
+      updateLayout();
+      this.settingsSignals.push(
+        this.gsettings.connect('changed::meter-layout', updateLayout)
+      );
       // We need to add the box as a child to `this` before
       // assigning it to this.box
       this.container.remove_all_children();

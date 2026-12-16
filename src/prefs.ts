@@ -85,6 +85,12 @@ export default class TopHatPrefs extends ExtensionPreferences {
       group
     );
 
+    choices = new Gtk.StringList();
+    choices.append(_('Wide'));
+    choices.append(_('Normal'));
+    choices.append(_('Tight'));
+    this.addComboRow(_('Meter layout'), choices, 'meter-layout', group);
+
     // Refresh speed
     choices = new Gtk.StringList();
     choices.append(_('Slow'));

@@ -27,6 +27,11 @@
     <value value="0" nick="system-monitor"/>
     <value value="1" nick="resources"/>
   </enum>
+  <enum id="org.gnome.shell.extensions.tophat.meter-layout">
+    <value value="0" nick="wide"/>
+    <value value="1" nick="normal"/>
+    <value value="2" nick="tight"/>
+  </enum>
   <schema id="org.gnome.shell.extensions.tophat" path="/org/gnome/shell/extensions/tophat/">
     <!-- See also: https://docs.gtk.org/glib/gvariant-format-strings.html -->
     <key name="position-in-panel" enum="org.gnome.shell.extensions.tophat.position">
@@ -68,6 +73,11 @@
       <default>true</default>
       <summary>Show icons beside monitors</summary>
       <description>Display icons next to each monitor to help identify them.</description>
+    </key>
+    <key name="meter-layout" enum="org.gnome.shell.extensions.tophat.meter-layout">
+      <default>'wide'</default>
+      <summary>Meter layout</summary>
+      <description>Choose the spacing between panel monitors and their contents.</description>
     </key>
     <key name="show-menu-actions" type="b">
       <default>true</default>

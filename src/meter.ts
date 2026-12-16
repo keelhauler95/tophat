@@ -183,6 +183,7 @@ export const TopHatMeter = GObject.registerClass(
     private scaleFactor = 1;
     private color: Cogl.Color;
     private barWidth: number; // in pixels
+    private compactBars = false;
     private lineMode = false;
     private values: number[] = [];
     private timeline: Clutter.Timeline | null = null;
@@ -422,6 +423,15 @@ export const TopHatMeter = GObject.registerClass(
       this.updateAreaWidth();
     }
 
+    public setCompactBars(compact: boolean) {
+      if (this.compactBars === compact) {
+        return;
+      }
+      this.compactBars = compact;
+      this.barWidth = this.computeBarWidth(this.values.length);
+      this.updateAreaWidth();
+    }
+
     private computeBarWidth(n: number, wasVertical = false) {
       let width = 8;
       if (wasVertical) {
@@ -441,6 +451,9 @@ export const TopHatMeter = GObject.registerClass(
         } else if (n > 4) {
           width = 6; // Reduce bar width by 3/4 when there are a few bars
         }
+      }
+      if (this.compactBars && n > 1) {
+        width = Math.round(width * 0.75);
       }
       return width * this.scaleFactor;
     }

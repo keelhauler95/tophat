@@ -70,6 +70,15 @@ export const CpuMonitor = GObject.registerClass(
       this.meter.setLineSoftFill(
         this.gsettings.get_boolean('cpu-line-soft-fill')
       );
+      const updateMeterLayout = () => {
+        this.meter.setCompactBars(
+          this.gsettings.get_string('meter-layout') === 'tight'
+        );
+      };
+      updateMeterLayout();
+      this.settingsSignals.push(
+        this.gsettings.connect('changed::meter-layout', updateMeterLayout)
+      );
       this.add_child(this.meter);
 
       this.menuCpuUsage = new St.Label();
