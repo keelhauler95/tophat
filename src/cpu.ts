@@ -45,7 +45,7 @@ export const CpuMonitor = GObject.registerClass(
     private topProcs: TopProc[];
     private showCores;
     private sortCores;
-    private normalizeProcUsage;
+    private normalizeProcUsage = false;
     private displayType: DisplayType;
     private showValue: boolean;
 
@@ -63,13 +63,19 @@ export const CpuMonitor = GObject.registerClass(
 
       this.meter.setNumBars(1);
       this.meter.setOrientation(Orientation.Vertical);
-      this.meter.setLineMode(this.gsettings.get_boolean('cpu-line-chart'));
-      this.meter.setLineSeparators(
-        this.gsettings.get_boolean('cpu-line-separators')
-      );
-      this.meter.setLineSoftFill(
-        this.gsettings.get_boolean('cpu-line-soft-fill')
-      );
+      const updateCoreStyles = () => {
+        const perCoreLineChart =
+          this.gsettings.get_boolean('cpu-show-cores') &&
+          this.gsettings.get_boolean('cpu-line-chart');
+        this.meter.setLineMode(perCoreLineChart);
+        this.meter.setLineSeparators(
+          perCoreLineChart && this.gsettings.get_boolean('cpu-line-separators')
+        );
+        this.meter.setLineSoftFill(
+          perCoreLineChart && this.gsettings.get_boolean('cpu-line-soft-fill')
+        );
+      };
+      updateCoreStyles();
       const updateMeterLayout = () => {
         this.meter.setCompactBars(
           this.gsettings.get_string('meter-layout') === 'tight'
@@ -95,45 +101,42 @@ export const CpuMonitor = GObject.registerClass(
       }
 
       this.showCores = this.gsettings.get_boolean('cpu-show-cores');
+      const updateNormalizeProcUsage = () => {
+        this.normalizeProcUsage =
+          this.showCores &&
+          this.gsettings.get_boolean('cpu-normalize-proc-use');
+        this.vitals?.notify('cpu-top-procs');
+      };
+      updateNormalizeProcUsage();
       let id = this.gsettings.connect('changed::cpu-show-cores', (settings) => {
         this.showCores = settings.get_boolean('cpu-show-cores');
+        updateCoreStyles();
+        updateNormalizeProcUsage();
         if (!this.showCores) {
           this.meter.setNumBars(1);
         }
       });
       this.settingsSignals.push(id);
-      id = this.gsettings.connect('changed::cpu-line-chart', (settings) => {
-        this.meter.setLineMode(settings.get_boolean('cpu-line-chart'));
-      });
+      id = this.gsettings.connect('changed::cpu-line-chart', updateCoreStyles);
       this.settingsSignals.push(id);
       id = this.gsettings.connect(
         'changed::cpu-line-separators',
-        (settings) => {
-          this.meter.setLineSeparators(
-            settings.get_boolean('cpu-line-separators')
-          );
-        }
+        updateCoreStyles
       );
       this.settingsSignals.push(id);
-      id = this.gsettings.connect('changed::cpu-line-soft-fill', (settings) => {
-        this.meter.setLineSoftFill(settings.get_boolean('cpu-line-soft-fill'));
-      });
+      id = this.gsettings.connect(
+        'changed::cpu-line-soft-fill',
+        updateCoreStyles
+      );
       this.settingsSignals.push(id);
       this.sortCores = this.gsettings.get_boolean('cpu-sort-cores');
       id = this.gsettings.connect('changed::cpu-sort-cores', (settings) => {
         this.sortCores = settings.get_boolean('cpu-sort-cores');
       });
       this.settingsSignals.push(id);
-      this.normalizeProcUsage = this.gsettings.get_boolean(
-        'cpu-normalize-proc-use'
-      );
       id = this.gsettings.connect(
         'changed::cpu-normalize-proc-use',
-        (settings) => {
-          this.normalizeProcUsage = settings.get_boolean(
-            'cpu-normalize-proc-use'
-          );
-        }
+        updateNormalizeProcUsage
       );
       this.settingsSignals.push(id);
       this.showValue = this.gsettings.get_boolean('cpu-show-value');

@@ -18,6 +18,8 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk';
 import NM from 'gi://NM';
 
@@ -68,7 +70,7 @@ export default class TopHatPrefs extends ExtensionPreferences {
       iconName: 'preferences-system-symbolic',
     });
 
-    const group = new Adw.PreferencesGroup({ title: _('General') });
+    let group = new Adw.PreferencesGroup({ title: _('Panel') });
     page.add(group);
 
     // Position in panel
@@ -100,15 +102,10 @@ export default class TopHatPrefs extends ExtensionPreferences {
     choices.append(_('Fastest'));
     this.addComboRow(_('Refresh speed'), choices, 'refresh-rate', group);
 
-    choices = new Gtk.StringList();
-    choices.append(_('System Monitor'));
-    choices.append(_('Resources'));
-    this.addComboRow(
-      _('Application opened by monitor buttons'),
-      choices,
-      'monitor-app',
-      group
-    );
+    page.add(this.buildMonitorOrderGroup());
+
+    group = new Adw.PreferencesGroup({ title: _('Appearance') });
+    page.add(group);
 
     // Meter color
     let control: Gtk.Switch | null;
@@ -128,21 +125,31 @@ export default class TopHatPrefs extends ExtensionPreferences {
     // Show icons
     this.addActionRow(_('Show icons beside monitors'), 'show-icons', group);
 
-    // Show action buttons in menus
+    group = new Adw.PreferencesGroup({ title: _('Menus') });
+    page.add(group);
+
     this.addActionRow(
       _('Show action buttons in menus'),
       'show-menu-actions',
       group
     );
 
-    // Group top processes by name
+    choices = new Gtk.StringList();
+    choices.append(_('System Monitor'));
+    choices.append(_('Resources'));
+    const appRow = this.addComboRow(
+      _('Application opened by monitor buttons'),
+      choices,
+      'monitor-app',
+      group
+    );
+    this.setRowVisibleWhenAll(appRow, ['show-menu-actions']);
+
     this.addActionRow(
       _('Group top processes by command'),
       'group-procs',
       group
     );
-
-    page.add(this.buildMonitorOrderGroup());
 
     return page;
   }
@@ -161,40 +168,175 @@ export default class TopHatPrefs extends ExtensionPreferences {
       gpu: _('GPU'),
       npu: _('NPU'),
     };
+    const icons: Record<string, string> = {
+      cpu: 'tophat-processor-symbolic',
+      mem: 'tophat-memory-symbolic',
+      disk: 'tophat-drive-harddisk-symbolic',
+      net: 'tophat-arrows-bidirectional-symbolic',
+      gpu: 'tophat-pci-symbolic',
+      npu: 'tophat-brain-augmented-symbolic',
+    };
     let rows = new Array<Adw.ActionRow>();
+    let draggedKey: string | null = null;
+    let pendingOrder: string[] | null = null;
+    let focusKey: string | null = null;
+    let indicator: Adw.ActionRow | null = null;
+    const dropStyle = new Gtk.CssProvider();
+    dropStyle.load_from_data(
+      '.tophat-order-row:drop(active) { box-shadow: none; border-color: transparent; }' +
+        '.tophat-order-row.tophat-drop-before { box-shadow: inset 0 2px @accent_color; }' +
+        '.tophat-order-row.tophat-drop-after { box-shadow: inset 0 -2px @accent_color; }' +
+        '.tophat-dragging { opacity: 0.4; }' +
+        '.tophat-drag-preview { padding: 10px 14px; border-radius: 8px; ' +
+        'background-color: @window_bg_color; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }',
+      -1
+    );
+
+    const move = (key: string, target: string, after: boolean) => {
+      const order = normalizeMonitorOrder(settings.get_strv('monitor-order'));
+      const from = order.indexOf(key);
+      if (from < 0 || !order.includes(target) || key === target) {
+        return null;
+      }
+      order.splice(from, 1);
+      const position = order.indexOf(target) + (after ? 1 : 0);
+      if (position === from) {
+        return null;
+      }
+      order.splice(position, 0, key);
+      return order;
+    };
+
+    const clearDropIndicator = () => {
+      indicator?.remove_css_class('tophat-drop-before');
+      indicator?.remove_css_class('tophat-drop-after');
+      indicator = null;
+    };
 
     const render = () => {
+      clearDropIndicator();
       for (const row of rows) {
         group.remove(row);
       }
       rows = [];
       const order = normalizeMonitorOrder(settings.get_strv('monitor-order'));
       order.forEach((key, i) => {
-        const row = new Adw.ActionRow({ title: names[key] });
-        const addMoveButton = (
-          iconName: string,
-          tooltip: string,
-          target: number
-        ) => {
-          const button = new Gtk.Button({
-            iconName,
-            tooltipText: tooltip,
-            valign: Gtk.Align.CENTER,
-            cssClasses: ['flat'],
-            sensitive: target >= 0 && target < order.length,
+        const row = new Adw.ActionRow({
+          title: names[key],
+          cssClasses: ['tophat-order-row'],
+        });
+        row
+          .get_style_context()
+          .add_provider(dropStyle, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        const handle = new Gtk.Image({
+          iconName: 'list-drag-handle-symbolic',
+          valign: Gtk.Align.CENTER,
+          tooltipText: _('Drag to reorder'),
+        });
+        row.add_prefix(
+          new Gtk.Image({ iconName: icons[key], valign: Gtk.Align.CENTER })
+        );
+        row.add_suffix(handle);
+
+        const source = new Gtk.DragSource({ actions: Gdk.DragAction.MOVE });
+        source.connect('prepare', () => Gdk.ContentProvider.new_for_value(key));
+        source.connect('drag-begin', (_source, drag) => {
+          draggedKey = key;
+          pendingOrder = null;
+          row.add_css_class('tophat-dragging');
+          if (drag) {
+            const preview = new Gtk.Box({
+              spacing: 12,
+              cssClasses: ['tophat-drag-preview'],
+            });
+            preview
+              .get_style_context()
+              .add_provider(dropStyle, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+            preview.append(new Gtk.Image({ iconName: icons[key] }));
+            preview.append(new Gtk.Label({ label: names[key] }));
+            Gtk.DragIcon.get_for_drag(drag).set_child(preview);
+          }
+        });
+        source.connect('drag-end', () => {
+          draggedKey = null;
+          clearDropIndicator();
+          row.remove_css_class('tophat-dragging');
+          const next = pendingOrder;
+          pendingOrder = null;
+          if (next) {
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+              settings.set_strv('monitor-order', next);
+              return GLib.SOURCE_REMOVE;
+            });
+          }
+        });
+        row.add_controller(source);
+
+        const target = Gtk.DropTarget.new(
+          GObject.TYPE_STRING,
+          Gdk.DragAction.MOVE
+        );
+        target.connect('motion', (_target, _x, y) => {
+          clearDropIndicator();
+          const after = y >= row.get_height() / 2;
+          if (!draggedKey || !move(draggedKey, key, after)) {
+            return 0;
+          }
+          indicator = after ? (rows[i + 1] ?? row) : row;
+          indicator.add_css_class(
+            after && i === rows.length - 1
+              ? 'tophat-drop-after'
+              : 'tophat-drop-before'
+          );
+          return Gdk.DragAction.MOVE;
+        });
+        target.connect('leave', clearDropIndicator);
+        target.connect('drop', (_target, value, _x, y) => {
+          clearDropIndicator();
+          if (typeof value !== 'string' || value !== draggedKey) {
+            return false;
+          }
+          pendingOrder = move(value, key, y >= row.get_height() / 2);
+          return pendingOrder !== null;
+        });
+        row.add_controller(target);
+
+        const actions = new Gio.SimpleActionGroup();
+        const menu = new Gio.Menu();
+        for (const [actionName, label, offset] of [
+          ['up', _('Move up'), -1],
+          ['down', _('Move down'), 1],
+        ] as const) {
+          const action = new Gio.SimpleAction({ name: actionName });
+          action.enabled = i + offset >= 0 && i + offset < order.length;
+          action.connect('activate', () => {
+            const next = move(key, order[i + offset], offset > 0);
+            if (next) {
+              focusKey = key;
+              settings.set_strv('monitor-order', next);
+            }
           });
-          button.connect('clicked', () => {
-            const next = [...order];
-            [next[i], next[target]] = [next[target], next[i]];
-            settings.set_strv('monitor-order', next);
-          });
-          row.add_suffix(button);
-        };
-        addMoveButton('go-up-symbolic', _('Move up'), i - 1);
-        addMoveButton('go-down-symbolic', _('Move down'), i + 1);
+          actions.add_action(action);
+          menu.append(label, `order.${actionName}`);
+        }
+        row.insert_action_group('order', actions);
+        const menuButton = new Gtk.MenuButton({
+          iconName: 'view-more-symbolic',
+          tooltipText: _('Reorder monitor'),
+          valign: Gtk.Align.CENTER,
+          menuModel: menu,
+        });
+        row.add_suffix(menuButton);
         group.add(row);
         rows.push(row);
+        if (key === focusKey) {
+          GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            menuButton.grab_focus();
+            return GLib.SOURCE_REMOVE;
+          });
+        }
       });
+      focusKey = null;
     };
 
     settings.connect('changed::monitor-order', render);
@@ -243,53 +385,6 @@ export default class TopHatPrefs extends ExtensionPreferences {
       this.getSettings().get_boolean('show-cpu') &&
       this.getSettings().get_enum('cpu-display') !== 1;
 
-    // Line chart instead of bars
-    const lineChartRow = this.addActionRow(
-      _('Show meter as a line chart'),
-      'cpu-line-chart',
-      group
-    );
-    this.setRowVisibleWhen(
-      lineChartRow,
-      ['show-cpu', 'cpu-display'],
-      meterVisible
-    );
-
-    const separatorsRow = this.addActionRow(
-      _('Show separators between cores'),
-      'cpu-line-separators',
-      group
-    );
-    this.setRowVisibleWhen(
-      separatorsRow,
-      ['show-cpu', 'cpu-display', 'cpu-line-chart'],
-      () => meterVisible() && this.getSettings().get_boolean('cpu-line-chart')
-    );
-    const lineSoftFillRow = this.addActionRow(
-      _('Use a softer area fill'),
-      'cpu-line-soft-fill',
-      group
-    );
-    this.setRowVisibleWhen(
-      lineSoftFillRow,
-      ['show-cpu', 'cpu-display', 'cpu-line-chart'],
-      () => meterVisible() && this.getSettings().get_boolean('cpu-line-chart')
-    );
-
-    this.addConditionalActionRow(
-      _('Show CPU history as an area chart'),
-      'cpu-history-area',
-      ['show-cpu'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'cpu-history-soft-fill',
-      ['show-cpu', 'cpu-history-area'],
-      group
-    );
-
-    // Show each core
     const showCoresRow = this.addActionRow(
       _('Show each core'),
       'cpu-show-cores',
@@ -301,7 +396,6 @@ export default class TopHatPrefs extends ExtensionPreferences {
       meterVisible
     );
 
-    // Sort cores by usage
     const sortCoresRow = this.addActionRow(
       _('Sort cores by usage'),
       'cpu-sort-cores',
@@ -309,15 +403,56 @@ export default class TopHatPrefs extends ExtensionPreferences {
     );
     this.setRowVisibleWhen(
       sortCoresRow,
-      ['show-cpu', 'cpu-display'],
-      meterVisible
+      ['show-cpu', 'cpu-display', 'cpu-show-cores'],
+      () => meterVisible() && this.getSettings().get_boolean('cpu-show-cores')
     );
+
+    // Line chart instead of bars
+    const lineChartRow = this.addActionRow(
+      _('Show meter as a line chart'),
+      'cpu-line-chart',
+      group
+    );
+    this.setRowVisibleWhen(
+      lineChartRow,
+      ['show-cpu', 'cpu-display', 'cpu-show-cores'],
+      () => meterVisible() && this.getSettings().get_boolean('cpu-show-cores')
+    );
+
+    const separatorsRow = this.addActionRow(
+      _('Show separators between cores'),
+      'cpu-line-separators',
+      group
+    );
+    this.setRowVisibleWhen(
+      separatorsRow,
+      ['show-cpu', 'cpu-display', 'cpu-show-cores', 'cpu-line-chart'],
+      () =>
+        meterVisible() &&
+        this.getSettings().get_boolean('cpu-show-cores') &&
+        this.getSettings().get_boolean('cpu-line-chart')
+    );
+    const lineSoftFillRow = this.addActionRow(
+      _('Use a softer area fill'),
+      'cpu-line-soft-fill',
+      group
+    );
+    this.setRowVisibleWhen(
+      lineSoftFillRow,
+      ['show-cpu', 'cpu-display', 'cpu-show-cores', 'cpu-line-chart'],
+      () =>
+        meterVisible() &&
+        this.getSettings().get_boolean('cpu-show-cores') &&
+        this.getSettings().get_boolean('cpu-line-chart')
+    );
+
+    this.addHistoryGroup(page, 'cpu', ['show-cpu']);
 
     // Normalize process CPU usage
     this.addConditionalActionRow(
       _('Normalize per-process CPU usage by CPU cores'),
       'cpu-normalize-proc-use',
-      ['show-cpu'],
+      ['show-cpu', 'cpu-show-cores'],
       group
     );
 
@@ -339,18 +474,7 @@ export default class TopHatPrefs extends ExtensionPreferences {
       ['show-gpu'],
       group
     );
-    this.addConditionalActionRow(
-      _('Show GPU history as an area chart'),
-      'gpu-history-area',
-      ['show-gpu'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'gpu-history-soft-fill',
-      ['show-gpu', 'gpu-history-area'],
-      group
-    );
+    this.addHistoryGroup(page, 'gpu', ['show-gpu']);
     return page;
   }
 
@@ -370,18 +494,7 @@ export default class TopHatPrefs extends ExtensionPreferences {
       ['show-npu'],
       group
     );
-    this.addConditionalActionRow(
-      _('Show NPU history as an area chart'),
-      'npu-history-area',
-      ['show-npu'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'npu-history-soft-fill',
-      ['show-npu', 'npu-history-area'],
-      group
-    );
+    this.addHistoryGroup(page, 'npu', ['show-npu']);
     return page;
   }
 
@@ -428,26 +541,20 @@ export default class TopHatPrefs extends ExtensionPreferences {
       'mem-abs-units',
       group
     );
-    this.setRowVisibleWhen(absUnitsRow, ['show-mem', 'mem-display'], () => {
-      const settings = this.getSettings();
-      return (
-        settings.get_boolean('show-mem') &&
-        settings.get_enum('mem-display') !== 0
-      );
-    });
+    this.setRowVisibleWhen(
+      absUnitsRow,
+      ['show-mem', 'mem-display', 'mem-show-value'],
+      () => {
+        const settings = this.getSettings();
+        return (
+          settings.get_boolean('show-mem') &&
+          settings.get_enum('mem-display') !== 0 &&
+          settings.get_boolean('mem-show-value')
+        );
+      }
+    );
 
-    this.addConditionalActionRow(
-      _('Show memory history as an area chart'),
-      'mem-history-area',
-      ['show-mem'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'mem-history-soft-fill',
-      ['show-mem', 'mem-history-area'],
-      group
-    );
+    this.addHistoryGroup(page, 'mem', ['show-mem']);
 
     return page;
   }
@@ -469,17 +576,12 @@ export default class TopHatPrefs extends ExtensionPreferences {
       ['show-disk'],
       group
     );
-    this.addConditionalActionRow(
-      _('Show disk activity history as area charts'),
-      'disk-history-area',
-      ['show-disk'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'disk-history-soft-fill',
-      ['show-disk', 'disk-history-area'],
-      group
+    this.addHistoryGroup(
+      page,
+      'disk',
+      ['show-disk', 'show-fs'],
+      true,
+      _('Disk activity history')
     );
 
     group = new Adw.PreferencesGroup({ title: _('Filesystem usage') });
@@ -528,7 +630,12 @@ export default class TopHatPrefs extends ExtensionPreferences {
       title: _('Filesystems to show in menu'),
     });
     group.add(row);
-    this.setRowVisibleWhenAll(row, ['show-fs']);
+    this.setRowVisibleWhen(row, ['show-fs', 'show-disk'], () => {
+      const settings = this.getSettings();
+      return (
+        settings.get_boolean('show-fs') || settings.get_boolean('show-disk')
+      );
+    });
     // Find available filesystems and add them to our widgets
     readFileSystems()
       .then((filesystems) => {
@@ -641,18 +748,7 @@ export default class TopHatPrefs extends ExtensionPreferences {
     group.add(maxSpeedRow);
     this.setRowVisibleWhenAll(maxSpeedRow, ['show-net', 'net-show-bars']);
 
-    this.addConditionalActionRow(
-      _('Show network history as area charts'),
-      'net-history-area',
-      ['show-net'],
-      group
-    );
-    this.addConditionalActionRow(
-      _('Use a softer area fill'),
-      'net-history-soft-fill',
-      ['show-net', 'net-history-area'],
-      group
-    );
+    this.addHistoryGroup(page, 'net', ['show-net'], true);
 
     // Select network device
     const netDevChoices = new Gtk.StringList();
@@ -698,6 +794,34 @@ export default class TopHatPrefs extends ExtensionPreferences {
     this.setRowVisibleWhenAll(unitRow, ['show-net']);
 
     return page;
+  }
+
+  private addHistoryGroup(
+    page: Adw.PreferencesPage,
+    monitor: string,
+    enabledSettings: string[],
+    multipleCharts = false,
+    title = _('History')
+  ) {
+    const group = new Adw.PreferencesGroup({ title });
+    page.add(group);
+    this.setRowVisibleWhen(group, enabledSettings, () => {
+      const settings = this.getSettings();
+      return enabledSettings.some((name) => settings.get_boolean(name));
+    });
+    this.addActionRow(
+      multipleCharts
+        ? _('Show history as area charts')
+        : _('Show history as an area chart'),
+      `${monitor}-history-area`,
+      group
+    );
+    this.addConditionalActionRow(
+      _('Use a softer area fill'),
+      `${monitor}-history-soft-fill`,
+      [`${monitor}-history-area`],
+      group
+    );
   }
 
   private addActionRow(
