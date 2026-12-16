@@ -281,7 +281,7 @@ export const AcceleratorMonitor = GObject.registerClass(
           this.device.kind === 'gpu' ? _('GPU activity') : _('NPU activity'),
         style_class: 'tophat-menu-header',
       });
-      this.addMenuRow(title, 0, 2, 1);
+      this.addMenuHeader(title);
       this.addMenuDetailRow(_('Utilization:'), this.menuUsage);
       // Skip metrics this device does not expose, rather than show n/a forever
       if (this.device.memoryUsedPath && this.device.memoryTotalPath) {

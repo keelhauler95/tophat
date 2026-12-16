@@ -18,6 +18,7 @@
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
 
@@ -163,9 +164,8 @@ export const TopHatMonitor = GObject.registerClass(
       [this.color, this.useAccentColor] = this.updateColor();
       this.menuActionBox = new St.BoxLayout({
         style_class: 'tophat-menu-button-box',
-        x_align: Clutter.ActorAlign.CENTER,
-        reactive: true,
-        x_expand: true,
+        x_align: Clutter.ActorAlign.END,
+        y_align: Clutter.ActorAlign.CENTER,
       });
 
       this.panelStyleChanged = Main.panel.connect('style-changed', (p) => {
@@ -257,10 +257,17 @@ export const TopHatMonitor = GObject.registerClass(
       }
 
       // System resource monitor
-      const appButton = new St.Button({ style_class: 'button' });
+      const appButton = new St.Button({
+        style_class: 'tophat-menu-action',
+        can_focus: true,
+        track_hover: true,
+      });
       const updateAppIcon = () => {
         const resources =
           this.gsettings.get_string('monitor-app') === 'resources';
+        appButton.accessible_name = resources
+          ? _('Open Resources')
+          : _('Open System Monitor');
         appButton.child = new St.Icon({
           icon_name: resources
             ? 'net.nokyan.Resources-symbolic'
@@ -289,10 +296,16 @@ export const TopHatMonitor = GObject.registerClass(
         }
         app.activate();
       });
+      this.addActionTooltip(appButton);
       this.menuActionBox.add_child(appButton);
 
       // TopHat preferences
-      const button = new St.Button({ style_class: 'button' });
+      const button = new St.Button({
+        style_class: 'tophat-menu-action',
+        accessible_name: _('Open TopHat preferences'),
+        can_focus: true,
+        track_hover: true,
+      });
       button.child = new St.Icon({
         icon_name: 'preferences-system-symbolic',
       });
@@ -307,8 +320,8 @@ export const TopHatMonitor = GObject.registerClass(
         }
         extension.openPreferences();
       });
+      this.addActionTooltip(button);
       this.menuActionBox.add_child(button);
-      this.addMenuRow(this.menuActionBox, 0, this.menuNumCols, 1);
       this.menuActionBox.visible =
         this.gsettings.get_boolean('show-menu-actions');
       this.menu.connectObject(
@@ -317,6 +330,46 @@ export const TopHatMonitor = GObject.registerClass(
           this.vitals?.detailsNeededInUI(open);
         }
       );
+    }
+
+    private addActionTooltip(button: St.Button) {
+      const tooltip = new PopupMenu.PopupMenu(button, 0.5, St.Side.TOP);
+      const label = new PopupMenu.PopupMenuItem('', {
+        style_class: 'tophat-tooltip',
+        reactive: false,
+        can_focus: false,
+      });
+      tooltip.addMenuItem(label);
+      Main.layoutManager.addChrome(tooltip.actor);
+      tooltip.actor.hide();
+      button.connect('notify::hover', () => {
+        if (button.hover && button.mapped) {
+          label.label.text = button.accessible_name ?? '';
+          tooltip.open(true);
+        } else {
+          tooltip.close(true);
+        }
+      });
+      button.connect('notify::mapped', () => {
+        if (!button.mapped) {
+          tooltip.close(true);
+        }
+      });
+      button.connect('destroy', () => tooltip.destroy());
+    }
+
+    protected addMenuHeader(label: St.Label) {
+      const header = new St.BoxLayout({
+        style_class: 'tophat-menu-title-row',
+        x_expand: true,
+      });
+      label.add_style_class_name('tophat-menu-title');
+      label.x_expand = true;
+      label.y_align = Clutter.ActorAlign.CENTER;
+      label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+      header.add_child(label);
+      header.add_child(this.menuActionBox);
+      this.addMenuRow(header, 0, this.menuNumCols, 1);
     }
 
     private lookupMonitorApp(appName: string): Shell.App | null {

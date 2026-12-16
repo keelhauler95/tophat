@@ -177,7 +177,7 @@ export const CpuMonitor = GObject.registerClass(
         text: _('Processor usage'),
         style_class: 'tophat-menu-header',
       });
-      this.addMenuRow(label, 0, 2, 1);
+      this.addMenuHeader(label);
 
       label = new St.Label({
         text: _('Processor utilization:'),

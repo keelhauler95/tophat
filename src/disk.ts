@@ -181,7 +181,7 @@ export const DiskMonitor = GObject.registerClass(
         text: _('Disk activity'),
         style_class: 'tophat-menu-header',
       });
-      this.addMenuRow(label, 0, 3, 1);
+      this.addMenuHeader(label);
 
       label = new St.Label({
         text: _('Reading:'),

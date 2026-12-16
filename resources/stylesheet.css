@@ -43,20 +43,23 @@
 }
 
 .tophat-menu-button-box {
-  padding: 0.5em 0 0 0;
-  spacing: 2em;
+  spacing: 2px;
 }
 
-.tophat-menu-button-box > StButton {
-  border-radius: 2em;
+.tophat-menu-action {
+  border-radius: 4px;
   margin: 0;
-  padding: 0.7em;
-  min-height: 0.5em;
-  min-width: 0.5em;
+  padding: 5px;
+  background-color: transparent;
 }
 
-.tophat-menu-button-box > StButton > StIcon {
-  icon-size: 1.25em;
+.tophat-menu-action:hover,
+.tophat-menu-action:focus {
+  background-color: rgba(128, 128, 128, 0.2);
+}
+
+.tophat-menu-action > StIcon {
+  icon-size: 1em;
   -st-icon-style: symbolic;
 }
 
@@ -117,6 +120,10 @@
   letter-spacing: 0.65px;
   padding: 0.5em;
   color: #bbb;
+}
+
+.tophat-menu-title {
+  text-align: left;
 }
 
 .tophat-menu-subheader {

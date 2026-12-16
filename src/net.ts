@@ -341,7 +341,7 @@ export const NetMonitor = GObject.registerClass(
         text: _('Network activity'),
         style_class: 'tophat-menu-header',
       });
-      this.addMenuRow(label, 0, 2, 1);
+      this.addMenuHeader(label);
 
       label = new St.Label({
         text: _('Sending:'),

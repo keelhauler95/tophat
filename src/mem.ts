@@ -126,7 +126,7 @@ export const MemMonitor = GObject.registerClass(
         text: _('Memory usage'),
         style_class: 'tophat-menu-header',
       });
-      this.addMenuRow(label, 0, 2, 1);
+      this.addMenuHeader(label);
 
       label = new St.Label({
         text: _('RAM used:'),
