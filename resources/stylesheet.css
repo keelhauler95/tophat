@@ -51,6 +51,7 @@
   margin: 0;
   padding: 5px;
   background-color: transparent;
+  transition-duration: 150ms;
 }
 
 .tophat-menu-action:hover,
