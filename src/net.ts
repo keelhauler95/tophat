@@ -34,6 +34,7 @@ import { HistoryChart, HistoryStyle } from './history.js';
 import {
   AnimationEasing,
   FillCapRadius,
+  TopHatMeter,
   paintAnchoredFill,
   parseColor,
   traceRoundedRect,
@@ -51,6 +52,8 @@ export const NetMonitor = GObject.registerClass(
     private menuNetDownTotal: St.Label;
     private usageUnit;
     private networkBars: St.Widget;
+    private verticalBars: St.BoxLayout;
+    private downloadMeter: TopHatMeter;
     private uploadBarTrack: St.BoxLayout;
     private uploadBarArea: St.DrawingArea;
     private downloadBarTrack: St.BoxLayout;
@@ -84,6 +87,27 @@ export const NetMonitor = GObject.registerClass(
         y_expand: true,
       });
       this.add_child(vbox);
+
+      this.verticalBars = new St.BoxLayout({
+        style_class: 'tophat-network-vertical-bars',
+        visible: false,
+      });
+      this.meter.setNumBars(1);
+      this.verticalBars.add_child(this.meter);
+      this.downloadMeter = new TopHatMeter();
+      this.downloadMeter.setNumBars(1);
+      this.downloadMeter.connect('notify::orientation', () => {
+        this.downloadMeter.reorient();
+      });
+      this.meter.connect('style-changed', () => {
+        if (this.meter.has_style_class_name('transparent-meter')) {
+          this.downloadMeter.add_style_class_name('transparent-meter');
+        } else {
+          this.downloadMeter.remove_style_class_name('transparent-meter');
+        }
+      });
+      this.verticalBars.add_child(this.downloadMeter);
+      this.add_child(this.verticalBars);
 
       const networkBarsSlot = new St.Widget({
         layout_manager: new Clutter.BinLayout(),
@@ -177,6 +201,10 @@ export const NetMonitor = GObject.registerClass(
         this.updateNetworkDisplay();
       });
       this.settingsSignals.push(id);
+      id = this.gsettings.connect('changed::net-vertical-bars', () => {
+        this.updateNetworkDisplay();
+      });
+      this.settingsSignals.push(id);
       id = this.gsettings.connect('changed::round-meter-bars', () => {
         this.updateNetworkBarRounding();
       });
@@ -192,13 +220,22 @@ export const NetMonitor = GObject.registerClass(
       this.buildMenu();
       this.addMenuButtons();
       this.updateNetworkBarRounding();
+      this.updateNetworkDisplay();
       this.updateColor();
     }
 
     private updateNetworkDisplay() {
       const showBars = this.gsettings.get_boolean('net-show-bars');
       const showValues = this.gsettings.get_boolean('net-show-values');
-      this.networkBars.visible = showBars;
+      const verticalBars = this.gsettings.get_boolean('net-vertical-bars');
+      this.networkBars.visible = showBars && !verticalBars;
+      if (!this.networkBars.visible && this.barTimeline) {
+        this.barTimeline.stop();
+        this.barTimeline = null;
+        this.shownBars = this.targetBars.slice();
+        this.repaintNetworkBars();
+      }
+      this.verticalBars.visible = showBars && verticalBars;
       this.valueNetUp.visible = showValues;
       this.valueNetDown.visible = showValues;
       if (showBars) {
@@ -208,6 +245,7 @@ export const NetMonitor = GObject.registerClass(
 
     private updateNetworkBarRounding() {
       const rounded = this.gsettings.get_boolean('round-meter-bars');
+      this.downloadMeter.setRoundedBars(rounded);
       for (const track of [this.uploadBarTrack, this.downloadBarTrack]) {
         if (rounded) {
           track.add_style_class_name('tophat-meter-rounded');
@@ -224,6 +262,12 @@ export const NetMonitor = GObject.registerClass(
     ) {
       this.latestUpload = Math.max(upload, 0);
       this.latestDownload = Math.max(download, 0);
+      if (this.verticalBars.visible) {
+        this.meter.setBarSizes([this.fillFraction(this.latestUpload)]);
+        this.downloadMeter.setBarSizes([
+          this.fillFraction(this.latestDownload),
+        ]);
+      }
       this.animateNetworkBars();
     }
 
@@ -391,6 +435,14 @@ export const NetMonitor = GObject.registerClass(
     public override bindVitals(vitals: Vitals): void {
       super.bindVitals(vitals);
 
+      if (vitals.summary_interval > 0) {
+        this.downloadMeter.setUpdateInterval(this.updateIntervalMs);
+      }
+      const intervalId = vitals.connect('notify::summary-interval', () => {
+        this.downloadMeter.setUpdateInterval(vitals.summary_interval * 1000);
+      });
+      this.vitalsSignals.push(intervalId);
+
       const updateActivity = () => {
         const upload = vitals.net_sent;
         const download = vitals.net_recv;
@@ -467,6 +519,7 @@ export const NetMonitor = GObject.registerClass(
     protected override updateColor(): [string, boolean] {
       const [color, useAccent] = super.updateColor();
       this.fillColor = parseColor(color);
+      this.downloadMeter?.setColor(color);
       this.repaintNetworkBars();
       return [color, useAccent];
     }

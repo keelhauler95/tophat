@@ -409,8 +409,12 @@ msgstr ""
 msgid "Show the network monitor"
 msgstr ""
 
-#: src/prefs.ts:602
-msgid "Show upload and download as stacked bars"
+#: src/prefs.ts:715
+msgid "Show upload and download as bars"
+msgstr ""
+
+#: src/prefs.ts:721
+msgid "Use vertical bars (upload left, download right)"
 msgstr ""
 
 #: src/prefs.ts:608

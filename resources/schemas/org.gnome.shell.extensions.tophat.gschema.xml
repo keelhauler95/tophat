@@ -111,8 +111,13 @@
     </key>
     <key name="net-show-bars" type="b">
       <default>false</default>
-      <summary>Show network speeds as stacked bars</summary>
-      <description>When enabled, show upload and download speeds as horizontal bars stacked in the panel.</description>
+      <summary>Show network speeds as bars</summary>
+      <description>When enabled, show upload and download speeds as bars in the panel.</description>
+    </key>
+    <key name="net-vertical-bars" type="b">
+      <default>false</default>
+      <summary>Show vertical network bars</summary>
+      <description>Show upload and download as vertical bars side by side instead of stacked horizontal bars.</description>
     </key>
     <key name="net-show-values" type="b">
       <default>true</default>
@@ -122,8 +127,8 @@
     <key name="net-max-speed" type="d">
       <default>1000.0</default>
       <range min="1.0" max="1000000.0"/>
-      <summary>Maximum network speed for stacked bars</summary>
-      <description>The network speed in megabits per second that fills the stacked bars completely.</description>
+      <summary>Maximum network speed for bars</summary>
+      <description>The network speed in megabits per second that fills the bars completely.</description>
     </key>
     <key name="show-disk" type="b">
       <default>false</default>

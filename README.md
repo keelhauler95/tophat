@@ -74,6 +74,10 @@ gnome-extensions enable tophat@keelhauler95.github.io
 
 ## Settings
 
+The Network preferences can show upload and download as stacked horizontal bars
+or separate side-by-side vertical bars (upload on the left). Both use the
+configured maximum speed for their scale.
+
 All of TopHat's settings are displayed in its preferences window, and this is the recommended approach for modifying them. If, however, you need to work with these from the command like, you can use the `gsettings` tools to read and modify them. To view all available settings and their current values, use the command:
 
 ```

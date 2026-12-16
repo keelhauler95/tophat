@@ -712,9 +712,15 @@ export default class TopHatPrefs extends ExtensionPreferences {
     this.addActionRow(_('Show the network monitor'), 'show-net', group);
 
     this.addConditionalActionRow(
-      _('Show upload and download as stacked bars'),
+      _('Show upload and download as bars'),
       'net-show-bars',
       ['show-net'],
+      group
+    );
+    this.addConditionalActionRow(
+      _('Use vertical bars (upload left, download right)'),
+      'net-vertical-bars',
+      ['show-net', 'net-show-bars'],
       group
     );
     this.addConditionalActionRow(

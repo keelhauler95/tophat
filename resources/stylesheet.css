@@ -27,6 +27,10 @@
   padding: 0;
 }
 
+.tophat-network-vertical-bars {
+  spacing: 2px;
+}
+
 .tophat-network-bar-track {
   width: 1.3em;
   min-width: 1.3em;
